@@ -3,8 +3,8 @@ schema: 1
 provider: frankfurter
 api_base: "https://api.frankfurter.dev/v2"
 
-# Frankfurter/ECB-style reference data is business-day oriented.
-# Do not assume every calendar day exists.
+# Frankfurter reference data may include filled daily dates depending on endpoint behavior.
+# App lookups should still use nearest previous date as a safe fallback.
 start_date: "2016-01-01"
 
 # These are the profile/base currencies we want pre-seeded.

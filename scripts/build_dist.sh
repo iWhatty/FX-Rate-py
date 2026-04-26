@@ -1,4 +1,3 @@
-cat > scripts/build_dist.sh <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -24,6 +23,3 @@ echo "[FX-Rate-py] Using Python: $PYTHON"
 echo
 echo "[DONE] Built dist artifacts:"
 ls -lh dist || true
-EOF
-
-chmod +x scripts/build_dist.sh
