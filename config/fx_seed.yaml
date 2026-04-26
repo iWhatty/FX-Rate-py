@@ -1,0 +1,38 @@
+schema: 1
+
+provider: frankfurter
+api_base: "https://api.frankfurter.dev/v2"
+
+# Frankfurter/ECB-style reference data is business-day oriented.
+# Do not assume every calendar day exists.
+start_date: "2016-01-01"
+
+# These are the profile/base currencies we want pre-seeded.
+bases:
+  - USD
+  - CAD
+  - EUR
+  - GBP
+
+# These are the main currencies we want available from each base.
+targets:
+  - USD
+  - CAD
+  - EUR
+  - GBP
+  - JPY
+  - AUD
+  - CHF
+  - CNY
+  - INR
+  - MXN
+
+chunk: year
+
+# Be polite. This pipeline should never hammer the API.
+sleep_seconds: 1.0
+
+output:
+  raw_dir: "data/raw/frankfurter"
+  dist_dir: "dist"
+  android_asset_name: "historical_rates.v1.json.gz"

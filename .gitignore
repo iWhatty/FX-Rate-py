@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+data/raw/
+dist/*.json
+dist/*.json.gz
+
+# Keep generated Kotlin optional.
+# Remove this line if you want to commit the manifest.
+dist/ExchangeRateSeedManifest.kt
