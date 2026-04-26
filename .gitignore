@@ -6,7 +6,11 @@ venv/
 data/raw/
 dist/*.json
 dist/*.json.gz
+dist/*.sqlite
+dist/*.sqlite.gz
 
 # Keep generated Kotlin optional.
 # Remove this line if you want to commit the manifest.
 dist/ExchangeRateSeedManifest.kt
+
+.DS_Store

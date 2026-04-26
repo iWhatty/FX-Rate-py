@@ -8,6 +8,7 @@ set -euo pipefail
 #
 # Expected Android repo paths:
 #   app/src/main/assets/currencies/
+#   app/src/main/assets/databases/
 #   app/src/main/java/com/droidbudget/data/
 
 if [ "$#" -ne 1 ]; then
@@ -17,30 +18,50 @@ fi
 
 ANDROID_REPO="$1"
 
-ASSET_SRC="dist/historical_rates.v1.json.gz"
-MANIFEST_SRC="dist/ExchangeRateSeedManifest.kt"
+JSON_ASSET_SRC="dist/historical_rates.v1.json.gz"
+SQLITE_ASSET_SRC="dist/fx_seed.v1.sqlite.gz"
+KOTLIN_MANIFEST_SRC="dist/ExchangeRateSeedManifest.kt"
 
-ASSET_DEST="$ANDROID_REPO/app/src/main/assets/currencies"
-MANIFEST_DEST="$ANDROID_REPO/app/src/main/java/com/droidbudget/data"
+JSON_ASSET_DEST="$ANDROID_REPO/app/src/main/assets/currencies"
+SQLITE_ASSET_DEST="$ANDROID_REPO/app/src/main/assets/databases"
+KOTLIN_MANIFEST_DEST="$ANDROID_REPO/app/src/main/java/com/droidbudget/data"
 
-if [ ! -f "$ASSET_SRC" ]; then
-  echo "Missing $ASSET_SRC"
-  echo "Run ./scripts/run_pipeline.sh first."
+missing=false
+
+if [ ! -f "$JSON_ASSET_SRC" ]; then
+  echo "Missing $JSON_ASSET_SRC"
+  missing=true
+fi
+
+if [ ! -f "$SQLITE_ASSET_SRC" ]; then
+  echo "Missing $SQLITE_ASSET_SRC"
+  missing=true
+fi
+
+if [ ! -f "$KOTLIN_MANIFEST_SRC" ]; then
+  echo "Missing $KOTLIN_MANIFEST_SRC"
+  missing=true
+fi
+
+if [ "$missing" = true ]; then
+  echo
+  echo "Run:"
+  echo "  ./scripts/build_dist.sh"
+  echo
+  echo "Or, if raw data is missing:"
+  echo "  ./scripts/run_pipeline.sh 2026-04-24"
   exit 1
 fi
 
-if [ ! -f "$MANIFEST_SRC" ]; then
-  echo "Missing $MANIFEST_SRC"
-  echo "Run ./scripts/codegen_manifest.py first."
-  exit 1
-fi
+mkdir -p "$JSON_ASSET_DEST"
+mkdir -p "$SQLITE_ASSET_DEST"
+mkdir -p "$KOTLIN_MANIFEST_DEST"
 
-mkdir -p "$ASSET_DEST"
-mkdir -p "$MANIFEST_DEST"
-
-cp "$ASSET_SRC" "$ASSET_DEST/historical_rates.v1.json.gz"
-cp "$MANIFEST_SRC" "$MANIFEST_DEST/ExchangeRateSeedManifest.kt"
+cp "$JSON_ASSET_SRC" "$JSON_ASSET_DEST/historical_rates.v1.json.gz"
+cp "$SQLITE_ASSET_SRC" "$SQLITE_ASSET_DEST/fx_seed.v1.sqlite.gz"
+cp "$KOTLIN_MANIFEST_SRC" "$KOTLIN_MANIFEST_DEST/ExchangeRateSeedManifest.kt"
 
 echo "[DONE] Copied:"
-echo "  $ASSET_DEST/historical_rates.v1.json.gz"
-echo "  $MANIFEST_DEST/ExchangeRateSeedManifest.kt"
+echo "  $JSON_ASSET_DEST/historical_rates.v1.json.gz"
+echo "  $SQLITE_ASSET_DEST/fx_seed.v1.sqlite.gz"
+echo "  $KOTLIN_MANIFEST_DEST/ExchangeRateSeedManifest.kt"

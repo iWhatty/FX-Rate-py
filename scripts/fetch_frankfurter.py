@@ -3,7 +3,7 @@
 import argparse
 import json
 import time
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -20,7 +20,7 @@ def load_config(path: str) -> dict:
         return yaml.safe_load(f)
 
 
-def fetch_json(url: str):
+def fetch_bytes(url: str) -> tuple[bytes, dict]:
     req = Request(
         url,
         headers={
@@ -31,9 +31,14 @@ def fetch_json(url: str):
 
     try:
         with urlopen(req, timeout=45) as res:
+            body = res.read()
+            headers = dict(res.headers.items())
+
             if res.status != 200:
-                raise RuntimeError(f"HTTP {res.status}: {url}")
-            return json.loads(res.read().decode("utf-8"))
+                raise RuntimeError(f"HTTP {res.status}: {url}\n{body.decode('utf-8', errors='replace')}")
+
+            return body, headers
+
     except HTTPError as e:
         body = e.read().decode("utf-8", errors="replace")
         raise RuntimeError(f"HTTP {e.code}: {url}\n{body}") from e
@@ -41,90 +46,7 @@ def fetch_json(url: str):
         raise RuntimeError(f"Network error: {url}\n{e}") from e
 
 
-def normalize_v2_rates_response(payload, base: str) -> dict[str, dict[str, float]]:
-    """
-    Converts Frankfurter v2 responses into:
-
-    {
-      "2016-01-04": {
-        "CAD": 1.39,
-        "EUR": 0.92
-      }
-    }
-
-    The v2 time-series endpoint may return either:
-      - a list of daily rate objects, or
-      - an object, depending on endpoint/query shape.
-    This handles both because APIs love being little chaos goblins.
-    """
-
-    rates_by_date: dict[str, dict[str, float]] = {}
-
-    if isinstance(payload, list):
-        for item in payload:
-            if not isinstance(item, dict):
-                raise RuntimeError(f"Unexpected item in Frankfurter list response: {item!r}")
-
-            date_str = item.get("date")
-            if not date_str:
-                raise RuntimeError(f"Missing date in Frankfurter item: {item!r}")
-
-            # Common shapes:
-            # { "date": "...", "base": "USD", "rates": { ... } }
-            # { "date": "...", "amount": 1, "base": "USD", "rates": { ... } }
-            # Some APIs may flatten quotes directly, so we guard for that too.
-            rates = item.get("rates")
-
-            if rates is None:
-                rates = {
-                    k: v
-                    for k, v in item.items()
-                    if k not in {"date", "base", "amount", "provider"}
-                    and isinstance(v, (int, float))
-                }
-
-            rates_by_date[date_str] = {
-                str(target).upper(): float(rate)
-                for target, rate in rates.items()
-            }
-
-        return rates_by_date
-
-    if isinstance(payload, dict):
-        # Possible compact shape:
-        # { "base": "USD", "rates": { "2016-01-04": { "CAD": 1.39 } } }
-        if isinstance(payload.get("rates"), dict):
-            rates = payload["rates"]
-
-            # Historical single-date-ish shape:
-            # { "date": "2016-01-04", "base": "USD", "rates": { "CAD": 1.39 } }
-            if payload.get("date") and all(isinstance(v, (int, float)) for v in rates.values()):
-                return {
-                    payload["date"]: {
-                        str(target).upper(): float(rate)
-                        for target, rate in rates.items()
-                    }
-                }
-
-            # Time-series dict shape:
-            # { "rates": { "2016-01-04": { "CAD": 1.39 } } }
-            for date_str, daily_rates in rates.items():
-                if not isinstance(daily_rates, dict):
-                    raise RuntimeError(
-                        f"Unexpected rates shape for {date_str}: {daily_rates!r}"
-                    )
-
-                rates_by_date[date_str] = {
-                    str(target).upper(): float(rate)
-                    for target, rate in daily_rates.items()
-                }
-
-            return rates_by_date
-
-    raise RuntimeError(f"Unsupported Frankfurter response shape: {type(payload).__name__}")
-
-
-def fetch_range(api_base: str, start: str, end: str, base: str, targets: list[str]) -> dict:
+def build_url(api_base: str, start: str, end: str, base: str, targets: list[str]) -> str:
     quotes = [t for t in targets if t != base]
 
     params = urlencode(
@@ -136,23 +58,7 @@ def fetch_range(api_base: str, start: str, end: str, base: str, targets: list[st
         }
     )
 
-    url = f"{api_base.rstrip('/')}/rates?{params}"
-    raw_payload = fetch_json(url)
-
-    normalized_rates = normalize_v2_rates_response(raw_payload, base)
-
-    return {
-        "schema": 1,
-        "provider": "frankfurter",
-        "apiVersion": "v2",
-        "base": base,
-        "requestedStart": start,
-        "requestedEnd": end,
-        "requestedTargets": quotes,
-        "url": url,
-        "rates": normalized_rates,
-        "rawShape": type(raw_payload).__name__,
-    }
+    return f"{api_base.rstrip('/')}/rates?{params}"
 
 
 def year_ranges(start_date: str, end_date: str) -> list[tuple[str, str]]:
@@ -198,15 +104,15 @@ def main() -> None:
 
     for base in bases:
         for start, end in year_ranges(start_date, end_date):
-            out_file = raw_dir / f"{base}_{start}_{end}.json"
+            stem = f"{base}_{start}_{end}"
+            response_file = raw_dir / f"{stem}.response.json"
+            meta_file = raw_dir / f"{stem}.meta.json"
 
-            if out_file.exists() and not args.force:
-                print(f"skip cached {out_file}")
+            if response_file.exists() and meta_file.exists() and not args.force:
+                print(f"skip cached {response_file}")
                 continue
 
-            print(f"fetch {base} {start}..{end}")
-
-            payload = fetch_range(
+            url = build_url(
                 api_base=api_base,
                 start=start,
                 end=end,
@@ -214,18 +120,36 @@ def main() -> None:
                 targets=targets,
             )
 
-            payload["_seed_meta"] = {
+            print(f"fetch {base} {start}..{end}")
+
+            body, headers = fetch_bytes(url)
+
+            # Validate it is JSON, but save the original parsed/re-serialized body
+            # without normalization. This keeps formatting stable for git/diffs.
+            parsed = json.loads(body.decode("utf-8"))
+
+            response_file.write_text(
+                json.dumps(parsed, separators=(",", ":"), sort_keys=True),
+                encoding="utf-8",
+            )
+
+            meta = {
+                "schema": 1,
                 "provider": "frankfurter",
                 "apiBase": api_base,
+                "url": url,
                 "base": base,
                 "requestedStart": start,
                 "requestedEnd": end,
-                "requestedTargets": targets,
-                "fetchedAt": date.today().isoformat(),
+                "requestedTargets": [t for t in targets if t != base],
+                "fetchedAt": datetime.now(timezone.utc).isoformat(),
+                "responseFile": response_file.name,
+                "responseShape": type(parsed).__name__,
+                "responseHeaders": headers,
             }
 
-            out_file.write_text(
-                json.dumps(payload, separators=(",", ":"), sort_keys=True),
+            meta_file.write_text(
+                json.dumps(meta, indent=2, sort_keys=True),
                 encoding="utf-8",
             )
 
